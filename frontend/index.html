@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DEX Board</title>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/@mui/material@5.15.0/umd/material-ui.production.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap">
+    <style>
+        body {
+            margin: 0;
+            font-family: 'Inter', 'Roboto', sans-serif;
+            background: linear-gradient(160deg, #eef2f7 0%, #e3ecf5 40%, #eef1f8 100%);
+            min-height: 100vh;
+        }
+        #root { min-height: 100vh; }
+        ::selection { background: #14b8a6; color: white; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const {
+            Box, Container, Grid, Card, CardContent, Typography, Button, Chip,
+            ThemeProvider, createTheme, CssBaseline, FormControl, InputLabel,
+            Select, MenuItem, OutlinedInput, Alert, List, ListItem, ListItemIcon,
+            ListItemText, Divider, CircularProgress, Tooltip, LinearProgress
+        } = MaterialUI;
+
+        // ================= API =================
+        const API_BASE = '/api/v1';
+        const AUTH_HEADER = 'Basic ' + btoa('admin:admin');
+
+        function isoDate(d) { return d.toISOString().slice(0, 10); }
+
+        async function fetchSummary(products = []) {
+            const end = new Date();
+            const start = new Date();
+            start.setDate(start.getDate() - 90);
+            const params = new URLSearchParams({
+                start_date: isoDate(start),
+                end_date: isoDate(end),
+            });
+            products.forEach(p => params.append('products', p));
+            const res = await fetch(`${API_BASE}/dashboard/summary?${params}`, {
+                headers: { 'Authorization': AUTH_HEADER }
+            });
+            if (!res.ok) throw new Error(`Ошибка API: ${res.status}`);
+            return res.json();
+        }
+
+        async function fetchProducts() {
+            const res = await fetch(`${API_BASE}/metrics/product-names`, {
+                headers: { 'Authorization': AUTH_HEADER }
+            });
+            if (!res.ok) throw new Error(`Ошибка API: ${res.status}`);
+            return res.json();
+        }
+
+        // ================= Тема =================
+        const theme = createTheme({
+            palette: {
+                primary: { main: '#0d9488' },
+                secondary: { main: '#f97316' },
+                background: { default: 'transparent' }
+            },
+            typography: { fontFamily: '"Inter", "Roboto", sans-serif' },
+            shape: { borderRadius: 14 },
+            components: {
+                MuiCard: {
+                    styleOverrides: {
+                        root: {
+                            boxShadow: '0 4px 24px rgba(15, 40, 80, 0.08)',
+                            border: '1px solid rgba(255,255,255,0.6)',
+                        }
+                    }
+                }
+            }
+        });
+
+        const QUALITY_COLORS = { green: '#10b981', yellow: '#f59e0b', red: '#ef4444', grey: '#9ca3af' };
+        const getScoreColor = (v) => {
+            if (v == null) return '#9ca3af';
+            if (v >= 80) return '#10b981';
+            if (v >= 45) return '#f59e0b';
+            return '#ef4444';
+        };
+
+        // ================= Компоненты =================
+        function CircularGauge({ value, size = 170 }) {
+            const v = value == null ? 0 : value;
+            const color = getScoreColor(value);
+            const radius = (size - 24) / 2;
+            const circumference = 2 * Math.PI * radius;
+            const offset = circumference - (v / 100) * circumference;
+
+            return (
+                <Box sx={{ position: 'relative', width: size, height: size }}>
+                    <svg style={{ transform: 'rotate(-90deg)', width: '100%', height: '100%' }}>
+                        <defs>
+                            <linearGradient id="gaugeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stopColor={color} stopOpacity="1" />
+                                <stop offset="100%" stopColor={color} stopOpacity="0.55" />
+                            </linearGradient>
+                        </defs>
+                        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="13" />
+                        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="url(#gaugeGrad)" strokeWidth="13"
+                            strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={offset}
+                            style={{ transition: 'stroke-dashoffset 1s ease-in-out' }} />
+                    </svg>
+                    <Box sx={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', textAlign: 'center' }}>
+                        <Typography variant="h3" sx={{ fontWeight: 800, color: '#fff', lineHeight: 1 }}>
+                            {value == null ? '—' : Math.round(value)}
+                        </Typography>
+                        <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.6)' }}>из 100</Typography>
+                    </Box>
+                </Box>
+            );
+        }
+
+        function SmallGauge({ value, size = 56 }) {
+            const v = value == null ? 0 : value;
+            const color = getScoreColor(value);
+            const radius = (size - 10) / 2;
+            const circumference = 2 * Math.PI * radius;
+            const offset = circumference - (v / 100) * circumference;
+
+            return (
+                <Box sx={{ position: 'relative', width: size, height: size, flexShrink: 0 }}>
+                    <svg style={{ transform: 'rotate(-90deg)', width: '100%', height: '100%' }}>
+                        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="#eef2f6" strokeWidth="6" />
+                        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={color} strokeWidth="6"
+                            strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={offset}
+                            style={{ transition: 'stroke-dashoffset 0.6s ease' }} />
+                    </svg>
+                    <Typography variant="body2" sx={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', fontWeight: 800, fontSize: '13px' }}>
+                        {value == null ? '—' : Math.round(value)}
+                    </Typography>
+                </Box>
+            );
+        }
+
+        function SectionTitle({ icon, children }) {
+            return (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2, mb: 3 }}>
+                    <Box sx={{ fontSize: 22 }}>{icon}</Box>
+                    <Typography variant="h5" sx={{ fontWeight: 800 }}>{children}</Typography>
+                </Box>
+            );
+        }
+
+        // График динамики скорингов
+        function HistoryChart({ history }) {
+            const chartRef = React.useRef(null);
+            const chartInstance = React.useRef(null);
+
+            React.useEffect(() => {
+                if (!chartRef.current || !history || history.length === 0) return;
+                if (chartInstance.current) chartInstance.current.destroy();
+
+                const labels = history.map(h => {
+                    const d = new Date(h.date);
+                    return d.toLocaleDateString('ru-RU', { day: '2-digit', month: 'short' });
+                });
+                const lines = [
+                    { key: 'dex', label: 'DEX', color: '#2dd4bf', width: 3 },
+                    { key: 'as', label: 'Application Score', color: '#a78bfa', width: 2 },
+                    { key: 'cs', label: 'Collaboration Score', color: '#fbbf24', width: 2 },
+                    { key: 'es', label: 'Endpoint Score', color: '#f472b6', width: 2 },
+                ];
+
+                const ctx = chartRef.current.getContext('2d');
+                chartInstance.current = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels,
+                        datasets: lines.map(l => ({
+                            label: l.label,
+                            data: history.map(h => h[l.key]),
+                            borderColor: l.color,
+                            backgroundColor: l.color,
+                            borderWidth: l.width,
+                            tension: 0.35,
+                            pointRadius: 0,
+                            pointHoverRadius: 4,
+                            spanGaps: true,
+                        }))
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: { mode: 'index', intersect: false },
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: {
+                                backgroundColor: 'rgba(17,24,39,0.95)',
+                                padding: 12, cornerRadius: 10,
+                                callbacks: { label: (c) => ` ${c.dataset.label}: ${c.parsed.y != null ? c.parsed.y.toFixed(1) : '—'}` }
+                            }
+                        },
+                        scales: {
+                            y: { min: 0, max: 100, ticks: { stepSize: 25, color: '#94a3b8', font: { size: 11 } }, grid: { color: 'rgba(255,255,255,0.07)' } },
+                            x: { ticks: { maxTicksLimit: 8, color: '#94a3b8', font: { size: 11 } }, grid: { display: false } }
+                        }
+                    }
+                });
+                return () => { if (chartInstance.current) chartInstance.current.destroy(); };
+            }, [history]);
+
+            return <canvas ref={chartRef} />;
+        }
+
+        function LegendChips() {
+            const items = [
+                { label: 'DEX', color: '#2dd4bf' },
+                { label: 'Application Score', color: '#a78bfa' },
+                { label: 'Collaboration Score', color: '#fbbf24' },
+                { label: 'Endpoint Score', color: '#f472b6' },
+            ];
+            return (
+                <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mb: 2 }}>
+                    {items.map((item, idx) => (
+                        <Box key={idx} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                            <Box sx={{ width: 12, height: 12, bgcolor: item.color, borderRadius: '4px' }} />
+                            <Typography variant="caption" sx={{ color: '#cbd5e1', fontWeight: 500 }}>{item.label}</Typography>
+                        </Box>
+                    ))}
+                </Box>
+            );
+        }
+
+        // Блок Insight (реальные инсайты с бекенда)
+        function InsightBlock({ insights }) {
+            return (
+                <Card sx={{ height: '100%' }}>
+                    <CardContent sx={{ p: 4 }}>
+                        <SectionTitle icon="💡">Insight</SectionTitle>
+                        <List dense disablePadding>
+                            {(insights || []).map((text, idx) => (
+                                <ListItem key={idx} sx={{ px: 0, py: 1, alignItems: 'flex-start' }}>
+                                    <ListItemIcon sx={{ minWidth: 26, mt: 1 }}>
+                                        <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: '#0d9488' }} />
+                                    </ListItemIcon>
+                                    <ListItemText primary={text}
+                                        primaryTypographyProps={{ variant: 'body2', sx: { color: '#334155', lineHeight: 1.7 } }} />
+                                </ListItem>
+                            ))}
+                        </List>
+                    </CardContent>
+                </Card>
+            );
+        }
+
+        // Блок Predict (прогноз OLS с бекенда)
+        function PredictBlock({ prediction }) {
+            if (!prediction) return null;
+            const trendIcon = prediction.trend === 'up' ? '📈' : prediction.trend === 'down' ? '📉' : '➡️';
+            return (
+                <Card sx={{ height: '100%' }}>
+                    <CardContent sx={{ p: 4 }}>
+                        <SectionTitle icon="🔮">Predict</SectionTitle>
+                        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5, mb: 1 }}>
+                            <Typography variant="h2" sx={{ fontWeight: 800, color: getScoreColor(prediction.value) }}>
+                                {prediction.value == null ? '—' : prediction.value}
+                            </Typography>
+                            <Typography variant="h6" sx={{ color: '#94a3b8' }}>/ 100</Typography>
+                            <Typography variant="h5">{trendIcon}</Typography>
+                        </Box>
+                        <Typography variant="subtitle2" sx={{ color: '#64748b', mb: 2 }}>
+                            Прогноз DEX на {prediction.horizon_days || 7} дней вперёд ({prediction.method || ''})
+                        </Typography>
+                        <Typography variant="body2" sx={{ lineHeight: 1.7, color: '#475569', mb: 3 }}>
+                            {prediction.description}
+                        </Typography>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                            <Typography variant="caption" sx={{ color: '#94a3b8', whiteSpace: 'nowrap' }}>
+                                Уверенность прогноза:
+                            </Typography>
+                            <LinearProgress variant="determinate" value={prediction.confidence || 0}
+                                sx={{ flex: 1, height: 8, borderRadius: 4, bgcolor: '#e2e8f0', '& .MuiLinearProgress-bar': { bgcolor: '#0d9488', borderRadius: 4 } }} />
+                            <Typography variant="caption" sx={{ fontWeight: 800, color: '#0d9488' }}>
+                                {prediction.confidence || 0}%
+                            </Typography>
+                        </Box>
+                    </CardContent>
+                </Card>
+            );
+        }
+
+        // Сценарии
+        function ScenariosBlock({ scenarios }) {
+            if (!scenarios) return null;
+            return (
+                <Card sx={{ mb: 3 }}>
+                    <CardContent sx={{ p: 4 }}>
+                        <SectionTitle icon="🧭">Сценарии развития</SectionTitle>
+                        <Grid container spacing={3}>
+                            <Grid item xs={12} md={6}>
+                                <Alert severity="error" sx={{ mb: 2, borderRadius: 3 }}>
+                                    <Typography variant="subtitle1" sx={{ fontWeight: 800, mb: 0.5 }}>
+                                        {scenarios.noAction.title}
+                                    </Typography>
+                                    <Typography variant="body2">{scenarios.noAction.description}</Typography>
+                                </Alert>
+                                <List dense sx={{ pl: 1 }}>
+                                    {scenarios.noAction.consequences.map((item, idx) => (
+                                        <ListItem key={idx} sx={{ px: 0, py: 0.6 }}>
+                                            <ListItemIcon sx={{ minWidth: 26 }}>
+                                                <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: '#ef4444' }} />
+                                            </ListItemIcon>
+                                            <ListItemText primary={item} primaryTypographyProps={{ variant: 'body2', sx: { color: '#475569' } }} />
+                                        </ListItem>
+                                    ))}
+                                </List>
+                                <Box sx={{ mt: 2, p: 2, bgcolor: '#fef2f2', borderRadius: 3, border: '1px solid #fecaca' }}>
+                                    <Typography variant="body2" sx={{ fontWeight: 800, color: '#dc2626' }}>
+                                        {scenarios.noAction.impact}
+                                    </Typography>
+                                </Box>
+                            </Grid>
+                            <Grid item xs={12} md={6}>
+                                <Alert severity="success" sx={{ mb: 2, borderRadius: 3 }}>
+                                    <Typography variant="subtitle1" sx={{ fontWeight: 800, mb: 0.5 }}>
+                                        {scenarios.withAction.title}
+                                    </Typography>
+                                    <Typography variant="body2">{scenarios.withAction.description}</Typography>
+                                </Alert>
+                                <List dense sx={{ pl: 1 }}>
+                                    {scenarios.withAction.benefits.map((item, idx) => (
+                                        <ListItem key={idx} sx={{ px: 0, py: 0.6 }}>
+                                            <ListItemIcon sx={{ minWidth: 26 }}>
+                                                <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: '#10b981' }} />
+                                            </ListItemIcon>
+                                            <ListItemText primary={item} primaryTypographyProps={{ variant: 'body2', sx: { color: '#475569' } }} />
+                                        </ListItem>
+                                    ))}
+                                </List>
+                                <Box sx={{ mt: 2, p: 2, bgcolor: '#f0fdf4', borderRadius: 3, border: '1px solid #bbf7d0' }}>
+                                    <Typography variant="body2" sx={{ fontWeight: 800, color: '#059669' }}>
+                                        {scenarios.withAction.impact}
+                                    </Typography>
+                                </Box>
+                            </Grid>
+                        </Grid>
+                    </CardContent>
+                </Card>
+            );
+        }
+
+        // Рекомендации
+        function RecommendationsBlock({ recommendations }) {
+            const getPriorityColor = (p) => p === 'high' ? '#ef4444' : p === 'medium' ? '#f59e0b' : '#10b981';
+            const getPriorityLabel = (p) => p === 'high' ? 'Высокий' : p === 'medium' ? 'Средний' : 'Низкий';
+
+            if (!recommendations || recommendations.length === 0) return null;
+
+            return (
+                <Card sx={{ mb: 3 }}>
+                    <CardContent sx={{ p: 4 }}>
+                        <SectionTitle icon="🎯">Рекомендации</SectionTitle>
+                        <List>
+                            {recommendations.map((rec, idx) => (
+                                <Box key={idx}>
+                                    <ListItem alignItems="flex-start" sx={{ px: 0, py: 2 }}>
+                                        <ListItemIcon sx={{ minWidth: 48, mt: 0.5 }}>
+                                            <Box sx={{
+                                                width: 36, height: 36, borderRadius: '12px',
+                                                background: `linear-gradient(135deg, ${getPriorityColor(rec.priority)}, ${getPriorityColor(rec.priority)}99)`,
+                                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                color: 'white', fontWeight: 800, fontSize: 15,
+                                                boxShadow: `0 4px 12px ${getPriorityColor(rec.priority)}44`
+                                            }}>
+                                                {idx + 1}
+                                            </Box>
+                                        </ListItemIcon>
+                                        <ListItemText
+                                            primary={
+                                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5, flexWrap: 'wrap' }}>
+                                                    <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>{rec.title}</Typography>
+                                                    <Chip label={getPriorityLabel(rec.priority)} size="small"
+                                                        sx={{ bgcolor: getPriorityColor(rec.priority), color: 'white', fontSize: 11, fontWeight: 700 }} />
+                                                </Box>
+                                            }
+                                            secondary={
+                                                <Box sx={{ mt: 0.5 }}>
+                                                    <Typography variant="body2" sx={{ color: '#475569', mb: 1 }}>{rec.description}</Typography>
+                                                    <Box sx={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
+                                                        <Typography variant="caption" sx={{ color: '#0d9488', fontWeight: 700 }}>
+                                                            Влияние: {rec.impact}
+                                                        </Typography>
+                                                        <Typography variant="caption" sx={{ color: '#64748b' }}>
+                                                            Срок: {rec.timeframe}
+                                                        </Typography>
+                                                    </Box>
+                                                </Box>
+                                            }
+                                        />
+                                    </ListItem>
+                                    {idx < recommendations.length - 1 && <Divider />}
+                                </Box>
+                            ))}
+                        </List>
+                    </CardContent>
+                </Card>
+            );
+        }
+
+        // ================= Главный экран =================
+        function MainScreen({ data, onNavigate }) {
+            return (
+                <Box>
+                    {/* Header card */}
+                    <Card sx={{
+                        background: 'linear-gradient(135deg, #0f172a 0%, #16232e 60%, #123c37 100%)',
+                        borderRadius: 4, mb: 3, border: 'none'
+                    }}>
+                        <CardContent sx={{ p: 4 }}>
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, flexWrap: 'wrap', gap: 1 }}>
+                                <Typography variant="overline" sx={{ color: '#2dd4bf', fontWeight: 800, letterSpacing: 3, fontSize: 13 }}>
+                                    DEX BOARD
+                                </Typography>
+                                <Chip label={`Период: ${data.period || ''}`} size="small"
+                                    sx={{ bgcolor: 'rgba(255,255,255,0.08)', color: '#cbd5e1' }} />
+                            </Box>
+                            <Grid container spacing={4} alignItems="center">
+                                <Grid item xs={12} md={3}>
+                                    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
+                                        <Typography variant="h6" sx={{ color: '#e2e8f0', fontWeight: 700 }}>DEX Score</Typography>
+                                        <CircularGauge value={data.dex_score} />
+                                    </Box>
+                                </Grid>
+                                <Grid item xs={12} md={9}>
+                                    <LegendChips />
+                                    <Box sx={{ position: 'relative', height: 250 }}>
+                                        <HistoryChart history={data.history} />
+                                    </Box>
+                                </Grid>
+                            </Grid>
+                        </CardContent>
+                    </Card>
+
+                    {/* Продукты */}
+                    <Card sx={{ mb: 3 }}>
+                        <CardContent sx={{ p: 4 }}>
+                            <SectionTitle icon="🧩">Technical Score по продуктам</SectionTitle>
+                            <Box sx={{ display: 'flex', gap: 2, alignItems: 'stretch', flexWrap: 'wrap' }}>
+                                {(data.products || []).map((product) => (
+                                    <Card key={product.name} sx={{
+                                        flex: 1, minWidth: 240, cursor: 'pointer',
+                                        transition: 'all 0.25s',
+                                        '&:hover': { transform: 'translateY(-3px)', boxShadow: '0 12px 32px rgba(15,40,80,0.15)' }
+                                    }} onClick={() => onNavigate('product', product.name)}>
+                                        <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2, p: 3 }}>
+                                            <SmallGauge value={product.technical_score} />
+                                            <Box>
+                                                <Typography variant="h6" sx={{ fontWeight: 700 }}>{product.name}</Typography>
+                                                <Typography variant="caption" sx={{ color: QUALITY_COLORS[product.quality] || '#9ca3af', fontWeight: 700 }}>
+                                                    {product.quality === 'green' ? '● Стабильно' : product.quality === 'yellow' ? '● Зона внимания' : product.quality === 'red' ? '● Критично' : '●'}
+                                                </Typography>
+                                            </Box>
+                                        </CardContent>
+                                    </Card>
+                                ))}
+                                <Tooltip title="Детализация по продуктам">
+                                    <Button variant="contained" size="large"
+                                        sx={{ minWidth: 56, height: 56, borderRadius: '50%', p: 0, alignSelf: 'center', fontSize: 20 }}
+                                        onClick={() => onNavigate('product')}>
+                                        →
+                                    </Button>
+                                </Tooltip>
+                            </Box>
+                        </CardContent>
+                    </Card>
+
+                    {/* Insight + Predict */}
+                    <Grid container spacing={3} sx={{ mb: 3 }}>
+                        <Grid item xs={12} md={6}><InsightBlock insights={data.insights} /></Grid>
+                        <Grid item xs={12} md={6}><PredictBlock prediction={data.prediction} /></Grid>
+                    </Grid>
+
+                    <ScenariosBlock scenarios={data.scenarios} />
+                    <RecommendationsBlock recommendations={data.recommendations} />
+                </Box>
+            );
+        }
+
+        // ================= Экран продукта =================
+        function ProductScreen({ onBack, allProducts, initialSelection }) {
+            const [selected, setSelected] = React.useState(initialSelection && initialSelection.length ? initialSelection : allProducts);
+            const [data, setData] = React.useState(null);
+            const [loading, setLoading] = React.useState(true);
+            const [error, setError] = React.useState(null);
+
+            React.useEffect(() => {
+                if (!selected || selected.length === 0) { setData(null); setLoading(false); return; }
+                setLoading(true);
+                fetchSummary(selected)
+                    .then(d => { setData(d); setError(null); })
+                    .catch(e => setError(e.message))
+                    .finally(() => setLoading(false));
+            }, [selected]);
+
+            const handleChange = (event) => {
+                const { value } = event.target;
+                setSelected(typeof value === 'string' ? value.split(',') : value);
+            };
+
+            const renderMetricList = (metrics) => {
+                if (!metrics || metrics.length === 0) {
+                    return <Typography variant="body2" sx={{ color: '#94a3b8' }}>Нет данных</Typography>;
+                }
+                return metrics.map((m, idx) => (
+                    <Tooltip key={idx} title={`${m.value} из ${m.limit} баллов`} placement="top" arrow>
+                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', py: 1.1, borderBottom: idx < metrics.length - 1 ? '1px solid #f1f5f9' : 'none' }}>
+                            <Typography variant="body2" sx={{ color: '#475569', pr: 1, fontSize: 13 }}>{m.name}</Typography>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
+                                <Typography variant="body2" sx={{ fontWeight: 800, width: 42, textAlign: 'right', color: getScoreColor(m.advance) }}>
+                                    {Math.round(m.advance)}%
+                                </Typography>
+                                <Box sx={{ width: 80, height: 7, bgcolor: '#f1f5f9', borderRadius: 4, overflow: 'hidden' }}>
+                                    <Box sx={{ height: '100%', width: `${Math.min(100, m.advance)}%`, bgcolor: getScoreColor(m.advance), borderRadius: 4, transition: 'width 0.5s' }} />
+                                </Box>
+                            </Box>
+                        </Box>
+                    </Tooltip>
+                ));
+            };
+
+            const subCard = (title, code, color) => {
+                const allMetrics = (data && data.products || []).flatMap(p =>
+                    (p.metrics && p.metrics[code] || []).map(m => ({ ...m, name: data.products.length > 1 ? `${m.name} · ${p.name}` : m.name }))
+                );
+                return (
+                    <Card sx={{ height: '100%' }}>
+                        <CardContent sx={{ p: 3 }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
+                                <Box sx={{ width: 10, height: 10, borderRadius: '3px', bgcolor: color }} />
+                                <Typography variant="h6" sx={{ fontWeight: 800 }}>{title}</Typography>
+                            </Box>
+                            <Typography variant="caption" sx={{ color: '#94a3b8', display: 'block', mb: 2 }}>{code}</Typography>
+                            {renderMetricList(allMetrics)}
+                        </CardContent>
+                    </Card>
+                );
+            };
+
+            return (
+                <Box>
+                    <Button variant="outlined" startIcon={<span>←</span>} onClick={onBack} sx={{ mb: 3, borderRadius: 3, fontWeight: 700 }}>
+                        Назад
+                    </Button>
+
+                    <Typography variant="h4" sx={{ mb: 3, fontWeight: 800 }}>DEX по продукту</Typography>
+
+                    <Box sx={{ mb: 4 }}>
+                        <FormControl fullWidth>
+                            <InputLabel id="product-select-label">Продукт</InputLabel>
+                            <Select
+                                labelId="product-select-label"
+                                multiple
+                                value={selected}
+                                onChange={handleChange}
+                                input={<OutlinedInput label="Продукт" />}
+                                sx={{ bgcolor: 'white', borderRadius: 3 }}
+                                renderValue={(sel) => (
+                                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+                                        {sel.map((v) => <Chip key={v} label={v} size="small" />)}
+                                    </Box>
+                                )}
+                            >
+                                {allProducts.map((p) => (
+                                    <MenuItem key={p} value={p}>{p}</MenuItem>
+                                ))}
+                            </Select>
+                        </FormControl>
+                    </Box>
+
+                    {loading && (
+                        <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
+                            <CircularProgress />
+                        </Box>
+                    )}
+
+                    {error && <Alert severity="error" sx={{ mb: 3 }}>{error}</Alert>}
+
+                    {!loading && !error && data && (
+                        <Box>
+                            {/* Сводные скоринги */}
+                            <Card sx={{
+                                background: 'linear-gradient(135deg, #0f172a 0%, #16232e 60%, #123c37 100%)',
+                                borderRadius: 4, mb: 3, border: 'none'
+                            }}>
+                                <CardContent sx={{ p: 3 }}>
+                                    <Grid container spacing={2} alignItems="center">
+                                        <Grid item xs={12} md={3}>
+                                            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                                                <Typography variant="subtitle1" sx={{ color: '#e2e8f0', fontWeight: 700, mb: 1 }}>DEX Score</Typography>
+                                                <CircularGauge value={data.dex_score} size={140} />
+                                            </Box>
+                                        </Grid>
+                                        <Grid item xs={12} md={9}>
+                                            <LegendChips />
+                                            <Box sx={{ position: 'relative', height: 200 }}>
+                                                <HistoryChart history={data.history} />
+                                            </Box>
+                                        </Grid>
+                                    </Grid>
+                                </CardContent>
+                            </Card>
+
+                            <Grid container spacing={3} sx={{ mb: 3 }}>
+                                <Grid item xs={12} md={4}>{subCard('Endpoint Score', 'ES', '#f472b6')}</Grid>
+                                <Grid item xs={12} md={4}>{subCard('Application Score', 'AS', '#a78bfa')}</Grid>
+                                <Grid item xs={12} md={4}>{subCard('Collaboration Score', 'CS', '#fbbf24')}</Grid>
+                            </Grid>
+
+                            <Grid container spacing={3} sx={{ mb: 3 }}>
+                                <Grid item xs={12} md={6}><InsightBlock insights={data.insights} /></Grid>
+                                <Grid item xs={12} md={6}><PredictBlock prediction={data.prediction} /></Grid>
+                            </Grid>
+
+                            <ScenariosBlock scenarios={data.scenarios} />
+                            <RecommendationsBlock recommendations={data.recommendations} />
+                        </Box>
+                    )}
+                </Box>
+            );
+        }
+
+        // ================= App =================
+        function App() {
+            const [screen, setScreen] = React.useState('main');
+            const [selectedProduct, setSelectedProduct] = React.useState(null);
+            const [summary, setSummary] = React.useState(null);
+            const [products, setProducts] = React.useState([]);
+            const [loading, setLoading] = React.useState(true);
+            const [error, setError] = React.useState(null);
+
+            React.useEffect(() => {
+                Promise.all([fetchSummary([]), fetchProducts()])
+                    .then(([s, p]) => { setSummary(s); setProducts(p); setError(null); })
+                    .catch(e => setError(e.message))
+                    .finally(() => setLoading(false));
+            }, []);
+
+            const handleNavigate = (scr, productName = null) => {
+                setScreen(scr);
+                setSelectedProduct(productName);
+                window.scrollTo(0, 0);
+            };
+
+            const handleBack = () => { setScreen('main'); setSelectedProduct(null); window.scrollTo(0, 0); };
+
+            return (
+                <ThemeProvider theme={theme}>
+                    <CssBaseline />
+                    <Container maxWidth="lg" sx={{ py: 4 }}>
+                        {loading && (
+                            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', py: 16, gap: 2 }}>
+                                <CircularProgress size={48} />
+                                <Typography variant="body2" sx={{ color: '#64748b' }}>Загрузка данных с сервера…</Typography>
+                            </Box>
+                        )}
+                        {error && !loading && (
+                            <Alert severity="error" sx={{ mt: 4 }}>
+                                Не удалось получить данные: {error}. Убедитесь, что бекенд запущен (python main.py) и данные загружены (python seed_data.py).
+                            </Alert>
+                        )}
+                        {!loading && !error && summary && screen === 'main' && (
+                            <MainScreen data={summary} onNavigate={handleNavigate} />
+                        )}
+                        {!loading && !error && screen === 'product' && (
+                            <ProductScreen
+                                onBack={handleBack}
+                                allProducts={products}
+                                initialSelection={selectedProduct ? [selectedProduct] : products}
+                            />
+                        )}
+                    </Container>
+                </ThemeProvider>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
