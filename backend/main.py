@@ -30,26 +30,22 @@ async def app_lifespan(app: FastAPI):
     # Сохраняем настройки в app.state для доступа из зависимостей
     app.state.settings = settings
 
-    logger.info("🟢 Старт сервиса")
+    logger.info(" Старт сервиса")
 
     # Инициализация репозитория (SQLite, таблица создаётся автоматически)
     repo = await MetricsRepository.create()
     app.state.repo = repo
 
-    # Инициализация LLM (опционально — сервис работает и без него)
-    try:
-        from ml_dex.repositorys.conn_init import create_llm
-        app.state.llm = create_llm(settings)
-        logger.info("🟢 LLM (GigaChat) инициализирована")
-    except Exception as e:
-        app.state.llm = None
-        logger.warning(f"⚠️ LLM не инициализирована (работаем без ИИ): {e}")
+    # Инициализация LLM (инсайты генерируются через агента Ouroboros)
+    from ml_dex.repositorys.conn_init import create_llm
+    app.state.llm = create_llm(settings)
+    logger.info("LLM (Ouroboros) инициализирована")
 
-    logger.info("🟢 Сервис полностью запущен")
+    logger.info(" Сервис полностью запущен")
 
     yield
 
-    logger.info("🔴 Сервис остановлен")
+    logger.info(" Сервис остановлен")
 
 
 app = FastAPI(

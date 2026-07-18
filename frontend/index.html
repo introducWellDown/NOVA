@@ -39,10 +39,10 @@
 
         function isoDate(d) { return d.toISOString().slice(0, 10); }
 
-        async function fetchSummary(products = []) {
+        async function fetchSummary(products = [], days = 90) {
             const end = new Date();
             const start = new Date();
-            start.setDate(start.getDate() - 90);
+            start.setDate(start.getDate() - days);
             const params = new URLSearchParams({
                 start_date: isoDate(start),
                 end_date: isoDate(end),
@@ -53,6 +53,23 @@
             });
             if (!res.ok) throw new Error(`Ошибка API: ${res.status}`);
             return res.json();
+        }
+
+        async function fetchInsights(products = [], days = 90) {
+            const end = new Date();
+            const start = new Date();
+            start.setDate(start.getDate() - days);
+            const params = new URLSearchParams({
+                start_date: isoDate(start),
+                end_date: isoDate(end),
+            });
+            products.forEach(p => params.append('products', p));
+            const res = await fetch(`${API_BASE}/dashboard/insights?${params}`, {
+                headers: { 'Authorization': AUTH_HEADER }
+            });
+            if (!res.ok) throw new Error(`Ошибка API: ${res.status}`);
+            const data = await res.json();
+            return data.insights || [];
         }
 
         async function fetchProducts() {
@@ -146,10 +163,10 @@
             );
         }
 
-        function SectionTitle({ icon, children }) {
+        function SectionTitle({ children }) {
             return (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2, mb: 3 }}>
-                    <Box sx={{ fontSize: 22 }}>{icon}</Box>
+                    <Box sx={{ width: 5, height: 24, borderRadius: 2, bgcolor: '#0d9488' }} />
                     <Typography variant="h5" sx={{ fontWeight: 800 }}>{children}</Typography>
                 </Box>
             );
@@ -235,48 +252,191 @@
             );
         }
 
-        // Блок Insight (реальные инсайты с бекенда)
-        function InsightBlock({ insights }) {
+        // Иконка "i" с пояснением в тултипе
+        function InfoTip({ text }) {
+            return (
+                <Tooltip title={<Typography variant="caption" sx={{ lineHeight: 1.6, display: 'block', p: 0.5 }}>{text}</Typography>} arrow placement="top">
+                    <Box component="span" sx={{
+                        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                        width: 18, height: 18, borderRadius: '50%', bgcolor: '#e2e8f0',
+                        color: '#64748b', fontSize: 11, fontWeight: 800, cursor: 'help',
+                        fontStyle: 'normal', flexShrink: 0, '&:hover': { bgcolor: '#cbd5e1' }
+                    }}>i</Box>
+                </Tooltip>
+            );
+        }
+
+        // Переключатель периода среза данных
+        const PERIOD_OPTIONS = [
+            { label: 'Неделя', days: 7 },
+            { label: 'Месяц', days: 30 },
+            { label: 'Квартал', days: 90 },
+        ];
+
+        function PeriodSelector({ value, onChange, dark }) {
+            return (
+                <Box sx={{
+                    display: 'inline-flex', gap: 0.5, p: 0.5, borderRadius: 3,
+                    bgcolor: dark ? 'rgba(255,255,255,0.08)' : '#eef2f7',
+                    border: dark ? '1px solid rgba(255,255,255,0.12)' : '1px solid #e2e8f0'
+                }}>
+                    {PERIOD_OPTIONS.map(opt => {
+                        const active = value === opt.days;
+                        return (
+                            <Box key={opt.days} onClick={() => onChange(opt.days)} sx={{
+                                px: 1.8, py: 0.6, borderRadius: 2.5, cursor: 'pointer', userSelect: 'none',
+                                fontSize: 13, fontWeight: 700, transition: 'all .2s',
+                                color: active ? 'white' : (dark ? '#94a3b8' : '#64748b'),
+                                background: active ? 'linear-gradient(135deg, #0d9488, #14b8a6)' : 'transparent',
+                                boxShadow: active ? '0 4px 12px rgba(13,148,136,0.4)' : 'none',
+                                '&:hover': { color: active ? 'white' : (dark ? '#e2e8f0' : '#0f172a') }
+                            }}>{opt.label}</Box>
+                        );
+                    })}
+                </Box>
+            );
+        }
+
+        // Хук: асинхронная загрузка инсайтов независимо от остальной страницы
+        function useInsights(products, days) {
+            const [insights, setInsights] = React.useState(null);
+            const [loading, setLoading] = React.useState(true);
+            const [error, setError] = React.useState(null);
+            const key = JSON.stringify([products || [], days]);
+
+            React.useEffect(() => {
+                let cancelled = false;
+                setLoading(true);
+                setError(null);
+                fetchInsights(products || [], days)
+                    .then(ins => { if (!cancelled) setInsights(ins); })
+                    .catch(e => { if (!cancelled) setError(e.message); })
+                    .finally(() => { if (!cancelled) setLoading(false); });
+                return () => { cancelled = true; };
+            }, [key]);
+
+            return { insights, loading, error };
+        }
+
+        // Карточка одного инсайта: выделяем «Гипотеза», аккуратная типографика
+        function InsightCard({ title, detail, index }) {
+            // Отделяем гипотезу от основного наблюдения
+            const m = (detail || '').match(/Гипотеза\s*:?\s*/i);
+            let mainText = detail, hypothesis = null;
+            if (m) {
+                mainText = detail.slice(0, m.index).trim();
+                hypothesis = detail.slice(m.index + m[0].length).trim();
+            }
+            return (
+                <Box sx={{
+                    p: 2.5, borderRadius: 3, bgcolor: '#fbfcfe',
+                    border: '1px solid #e8edf4', borderLeft: '4px solid #0d9488',
+                    transition: 'box-shadow .2s', '&:hover': { boxShadow: '0 6px 20px rgba(15,40,80,0.08)' }
+                }}>
+                    <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, mb: 1 }}>
+                        <Box sx={{
+                            width: 26, height: 26, borderRadius: '8px', bgcolor: '#0d948815',
+                            color: '#0d9488', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            fontWeight: 800, fontSize: 13, flexShrink: 0, mt: '1px'
+                        }}>{index + 1}</Box>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#0f172a', lineHeight: 1.4 }}>
+                            {title}
+                        </Typography>
+                    </Box>
+                    <Typography variant="body2" sx={{ color: '#475569', lineHeight: 1.75, fontSize: 13.5, pl: '38px' }}>
+                        {mainText}
+                    </Typography>
+                    {hypothesis && (
+                        <Box sx={{ mt: 1.5, ml: '38px', p: 1.5, borderRadius: 2, bgcolor: '#f0fdfa', border: '1px dashed #99f6e4' }}>
+                            <Typography variant="body2" sx={{ color: '#334155', lineHeight: 1.7, fontSize: 13.5 }}>
+                                <Box component="span" sx={{ fontWeight: 800, color: '#0d9488', textTransform: 'uppercase', letterSpacing: 0.5, fontSize: 11.5, mr: 0.8 }}>
+                                    Гипотеза:
+                                </Box>
+                                {hypothesis}
+                            </Typography>
+                        </Box>
+                    )}
+                </Box>
+            );
+        }
+
+        // Блок Insight: неочевидные находки агента Ouroboros (грузится асинхронно)
+        function InsightBlock({ insights, loading, error }) {
             return (
                 <Card sx={{ height: '100%' }}>
                     <CardContent sx={{ p: 4 }}>
-                        <SectionTitle icon="💡">Insight</SectionTitle>
-                        <List dense disablePadding>
-                            {(insights || []).map((text, idx) => (
-                                <ListItem key={idx} sx={{ px: 0, py: 1, alignItems: 'flex-start' }}>
-                                    <ListItemIcon sx={{ minWidth: 26, mt: 1 }}>
-                                        <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: '#0d9488' }} />
-                                    </ListItemIcon>
-                                    <ListItemText primary={text}
-                                        primaryTypographyProps={{ variant: 'body2', sx: { color: '#334155', lineHeight: 1.7 } }} />
-                                </ListItem>
+                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                            <SectionTitle>Insight</SectionTitle>
+                            <Chip label="AI-агент Ouroboros" size="small"
+                                sx={{ mb: 3, bgcolor: '#0d9488', color: 'white', fontWeight: 700 }} />
+                        </Box>
+                        <Typography variant="caption" sx={{ color: '#94a3b8', display: 'block', mb: 2 }}>
+                            Неочевидные закономерности, найденные агентом в данных за период
+                        </Typography>
+                        {loading && (
+                            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', py: 5, gap: 2 }}>
+                                <CircularProgress size={32} sx={{ color: '#0d9488' }} />
+                                <Typography variant="body2" sx={{ color: '#94a3b8', textAlign: 'center' }}>
+                                    Агент Ouroboros анализирует агрегаты метрик…
+                                </Typography>
+                            </Box>
+                        )}
+                        {!loading && error && (
+                            <Alert severity="warning" sx={{ borderRadius: 3 }}>
+                                Не удалось получить инсайты: {error}
+                            </Alert>
+                        )}
+                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            {!loading && !error && (insights || []).map((ins, idx) => (
+                                <InsightCard key={idx} index={idx}
+                                    title={typeof ins === 'string' ? 'Находка' : ins.title}
+                                    detail={typeof ins === 'string' ? ins : ins.detail} />
                             ))}
-                        </List>
+                        </Box>
                     </CardContent>
                 </Card>
             );
         }
 
-        // Блок Predict (прогноз OLS с бекенда)
+        // Блок Predict: понятный пользователю текст, техника расчёта — под иконкой "i"
         function PredictBlock({ prediction }) {
             if (!prediction) return null;
-            const trendIcon = prediction.trend === 'up' ? '📈' : prediction.trend === 'down' ? '📉' : '➡️';
+            const trendLabel = prediction.trend === 'up' ? 'Рост' : prediction.trend === 'down' ? 'Снижение' : 'Стабильно';
+            const trendColor = prediction.trend === 'up' ? '#10b981' : prediction.trend === 'down' ? '#ef4444' : '#64748b';
+            const horizon = prediction.horizon_days || 7;
+            const delta = prediction.slope_per_day != null ? Math.round(prediction.slope_per_day * horizon * 100) / 100 : null;
+            const userText = prediction.value == null
+                ? 'Недостаточно данных для построения прогноза.'
+                : prediction.trend === 'up'
+                    ? `Качество цифрового опыта улучшается: через ${horizon} дней ожидаем DEX около ${prediction.value} баллов${delta != null ? ` (+${delta} п к текущему уровню)` : ''}. Позитивная динамика — стоит закрепить текущие меры.`
+                    : prediction.trend === 'down'
+                        ? `Качество цифрового опыта снижается: через ${horizon} дней DEX может опуститься до ${prediction.value} баллов${delta != null ? ` (${delta} п к текущему уровню)` : ''}. Рекомендуем заранее отработать проблемные метрики из блока рекомендаций.`
+                        : `Ситуация стабильна: через ${horizon} дней ожидаем DEX около ${prediction.value} баллов, без существенных изменений. Резких деградаций модель не прогнозирует.`;
             return (
                 <Card sx={{ height: '100%' }}>
                     <CardContent sx={{ p: 4 }}>
-                        <SectionTitle icon="🔮">Predict</SectionTitle>
+                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                <SectionTitle>Predict</SectionTitle>
+                                <Box sx={{ mb: 3 }}>
+                                    <InfoTip text={`Как считается прогноз: модель машинного обучения обучается на дневных значениях DEX за выбранный период (учитывая номер дня, день недели и среднее за последние 7 дней) и продлевает ряд на ${horizon} дней вперёд. Точность проверяется на последней неделе данных, из неё складывается показатель уверенности. ${prediction.description || ''}`} />
+                                </Box>
+                            </Box>
+                            <Chip label="ML: CatBoost" size="small"
+                                sx={{ mb: 3, bgcolor: '#1e293b', color: 'white', fontWeight: 700 }} />
+                        </Box>
                         <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5, mb: 1 }}>
                             <Typography variant="h2" sx={{ fontWeight: 800, color: getScoreColor(prediction.value) }}>
                                 {prediction.value == null ? '—' : prediction.value}
                             </Typography>
                             <Typography variant="h6" sx={{ color: '#94a3b8' }}>/ 100</Typography>
-                            <Typography variant="h5">{trendIcon}</Typography>
+                            <Chip label={trendLabel} size="small" sx={{ bgcolor: trendColor, color: 'white', fontWeight: 700 }} />
                         </Box>
                         <Typography variant="subtitle2" sx={{ color: '#64748b', mb: 2 }}>
-                            Прогноз DEX на {prediction.horizon_days || 7} дней вперёд ({prediction.method || ''})
+                            Прогноз DEX на {horizon} дней вперёд
                         </Typography>
                         <Typography variant="body2" sx={{ lineHeight: 1.7, color: '#475569', mb: 3 }}>
-                            {prediction.description}
+                            {userText}
                         </Typography>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Typography variant="caption" sx={{ color: '#94a3b8', whiteSpace: 'nowrap' }}>
@@ -293,59 +453,132 @@
             );
         }
 
-        // Сценарии
-        function ScenariosBlock({ scenarios }) {
-            if (!scenarios) return null;
+        // Потерянные средства (финансовая модель цифрового трения)
+        function LossesBlock({ losses }) {
+            if (!losses) return null;
+            const fmt = (v) => (v == null ? '—' : v.toLocaleString('ru-RU'));
+            const maxLoss = Math.max(1, ...(losses.per_product || []).map(p => p.loss_month_rub));
             return (
                 <Card sx={{ mb: 3 }}>
                     <CardContent sx={{ p: 4 }}>
-                        <SectionTitle icon="🧭">Сценарии развития</SectionTitle>
-                        <Grid container spacing={3}>
-                            <Grid item xs={12} md={6}>
-                                <Alert severity="error" sx={{ mb: 2, borderRadius: 3 }}>
-                                    <Typography variant="subtitle1" sx={{ fontWeight: 800, mb: 0.5 }}>
-                                        {scenarios.noAction.title}
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                            <SectionTitle>Потерянные средства</SectionTitle>
+                            <Box sx={{ mb: 3 }}>
+                                <InfoTip text={`Формула расчёта: потери в месяц = число пользователей x стоимость часа сотрудника x потенциально теряемые часы x доля цифрового трения, где доля трения = (100 - Technical Score) / 100. ${losses.description || ''}`} />
+                            </Box>
+                        </Box>
+                        <Grid container spacing={3} alignItems="stretch">
+                            <Grid item xs={12} md={4}>
+                                <Box sx={{
+                                    p: 3, borderRadius: 3, height: '100%', boxSizing: 'border-box',
+                                    background: 'linear-gradient(135deg, #7f1d1d 0%, #b91c1c 100%)', color: 'white'
+                                }}>
+                                    <Typography variant="overline" sx={{ opacity: 0.8, letterSpacing: 2 }}>Потери в месяц</Typography>
+                                    <Typography variant="h4" sx={{ fontWeight: 800, mb: 1 }}>
+                                        {fmt(losses.total_month_rub)} руб
                                     </Typography>
-                                    <Typography variant="body2">{scenarios.noAction.description}</Typography>
-                                </Alert>
-                                <List dense sx={{ pl: 1 }}>
-                                    {scenarios.noAction.consequences.map((item, idx) => (
-                                        <ListItem key={idx} sx={{ px: 0, py: 0.6 }}>
-                                            <ListItemIcon sx={{ minWidth: 26 }}>
-                                                <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: '#ef4444' }} />
-                                            </ListItemIcon>
-                                            <ListItemText primary={item} primaryTypographyProps={{ variant: 'body2', sx: { color: '#475569' } }} />
-                                        </ListItem>
-                                    ))}
-                                </List>
-                                <Box sx={{ mt: 2, p: 2, bgcolor: '#fef2f2', borderRadius: 3, border: '1px solid #fecaca' }}>
-                                    <Typography variant="body2" sx={{ fontWeight: 800, color: '#dc2626' }}>
-                                        {scenarios.noAction.impact}
+                                    <Typography variant="body2" sx={{ opacity: 0.85 }}>
+                                        {fmt(losses.total_year_rub)} руб в год при сохранении текущего уровня качества
                                     </Typography>
                                 </Box>
                             </Grid>
-                            <Grid item xs={12} md={6}>
-                                <Alert severity="success" sx={{ mb: 2, borderRadius: 3 }}>
-                                    <Typography variant="subtitle1" sx={{ fontWeight: 800, mb: 0.5 }}>
-                                        {scenarios.withAction.title}
-                                    </Typography>
-                                    <Typography variant="body2">{scenarios.withAction.description}</Typography>
-                                </Alert>
-                                <List dense sx={{ pl: 1 }}>
-                                    {scenarios.withAction.benefits.map((item, idx) => (
-                                        <ListItem key={idx} sx={{ px: 0, py: 0.6 }}>
-                                            <ListItemIcon sx={{ minWidth: 26 }}>
-                                                <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: '#10b981' }} />
-                                            </ListItemIcon>
-                                            <ListItemText primary={item} primaryTypographyProps={{ variant: 'body2', sx: { color: '#475569' } }} />
-                                        </ListItem>
+                            <Grid item xs={12} md={8}>
+                                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, mb: 2 }}>
+                                    {(losses.per_product || []).map((p, idx) => (
+                                        <Box key={idx}>
+                                            <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
+                                                <Typography variant="body2" sx={{ fontWeight: 700 }}>{p.product}</Typography>
+                                                <Typography variant="body2" sx={{ fontWeight: 800, color: '#b91c1c' }}>
+                                                    {fmt(p.loss_month_rub)} руб/мес
+                                                </Typography>
+                                            </Box>
+                                            <Box sx={{ height: 8, bgcolor: '#f1f5f9', borderRadius: 4, overflow: 'hidden' }}>
+                                                <Box sx={{
+                                                    height: '100%', borderRadius: 4, transition: 'width 0.6s',
+                                                    width: `${Math.round(p.loss_month_rub / maxLoss * 100)}%`,
+                                                    background: 'linear-gradient(90deg, #f87171, #b91c1c)'
+                                                }} />
+                                            </Box>
+                                        </Box>
                                     ))}
-                                </List>
-                                <Box sx={{ mt: 2, p: 2, bgcolor: '#f0fdf4', borderRadius: 3, border: '1px solid #bbf7d0' }}>
-                                    <Typography variant="body2" sx={{ fontWeight: 800, color: '#059669' }}>
-                                        {scenarios.withAction.impact}
-                                    </Typography>
                                 </Box>
+                            </Grid>
+                        </Grid>
+                    </CardContent>
+                </Card>
+            );
+        }
+
+        // Три сценария развития: деградация / стагнация / принятие мер
+        function ScenarioColumn({ scenario, color, bg, border, icon, label }) {
+            if (!scenario) return null;
+            return (
+                <Box sx={{
+                    borderRadius: 3, bgcolor: 'white', border: '1px solid #eef1f6',
+                    overflow: 'hidden', height: '100%', boxSizing: 'border-box',
+                    display: 'flex', flexDirection: 'column',
+                    boxShadow: '0 2px 14px rgba(15,40,80,0.06)',
+                    transition: 'all .25s',
+                    '&:hover': { boxShadow: `0 10px 28px ${color}22`, transform: 'translateY(-3px)' }
+                }}>
+                    <Box sx={{ height: 5, background: `linear-gradient(90deg, ${color}, ${color}66)` }} />
+                    <Box sx={{ p: 2.5, display: 'flex', flexDirection: 'column', flex: 1 }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.3, mb: 0.4 }}>
+                            <Box sx={{
+                                width: 38, height: 38, borderRadius: '12px', bgcolor: bg, color,
+                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                fontSize: 20, fontWeight: 800, flexShrink: 0
+                            }}>{icon}</Box>
+                            <Box sx={{ flex: 1, minWidth: 0 }}>
+                                <Typography variant="caption" sx={{ color: '#94a3b8', fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', fontSize: 10, display: 'block' }}>
+                                    {label}
+                                </Typography>
+                                <Typography variant="subtitle1" sx={{ fontWeight: 800, color: '#0f172a', lineHeight: 1.25 }}>
+                                    {scenario.title}
+                                </Typography>
+                            </Box>
+                            <InfoTip text={`Как считается сценарий: ${scenario.description || ''}`} />
+                        </Box>
+                        <Divider sx={{ my: 1.5, borderColor: '#f1f5f9' }} />
+                        <List dense sx={{ p: 0, flex: 1 }}>
+                            {(scenario.points || []).map((item, idx) => (
+                                <ListItem key={idx} sx={{ px: 0, py: 0.6, alignItems: 'flex-start' }}>
+                                    <ListItemIcon sx={{ minWidth: 20, mt: '7px' }}>
+                                        <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: color }} />
+                                    </ListItemIcon>
+                                    <ListItemText primary={item} primaryTypographyProps={{ variant: 'body2', sx: { color: '#475569', fontSize: 13, lineHeight: 1.55 } }} />
+                                </ListItem>
+                            ))}
+                        </List>
+                        <Box sx={{
+                            mt: 2, p: 1.5, borderRadius: 2.5, bgcolor: bg,
+                            display: 'flex', alignItems: 'center', gap: 1
+                        }}>
+                            <Box sx={{ width: 4, alignSelf: 'stretch', borderRadius: 2, bgcolor: color, flexShrink: 0 }} />
+                            <Typography variant="body2" sx={{ fontWeight: 800, color, fontSize: 13, lineHeight: 1.5 }}>
+                                {scenario.impact}
+                            </Typography>
+                        </Box>
+                    </Box>
+                </Box>
+            );
+        }
+
+        function ScenariosBlock({ scenarios }) {
+            if (!scenarios || !scenarios.decline) return null;
+            return (
+                <Card sx={{ mb: 3 }}>
+                    <CardContent sx={{ p: 4 }}>
+                        <SectionTitle>Сценарии развития</SectionTitle>
+                        <Grid container spacing={2.5} alignItems="stretch">
+                            <Grid item xs={12} md={4}>
+                                <ScenarioColumn scenario={scenarios.decline} color="#dc2626" bg="#fef2f2" border="#fecaca" icon="↓" label="Негативный сценарий" />
+                            </Grid>
+                            <Grid item xs={12} md={4}>
+                                <ScenarioColumn scenario={scenarios.stagnation} color="#d97706" bg="#fffbeb" border="#fde68a" icon="=" label="Без изменений" />
+                            </Grid>
+                            <Grid item xs={12} md={4}>
+                                <ScenarioColumn scenario={scenarios.improvement} color="#059669" bg="#f0fdf4" border="#bbf7d0" icon="↑" label="Принятие мер" />
                             </Grid>
                         </Grid>
                     </CardContent>
@@ -363,7 +596,7 @@
             return (
                 <Card sx={{ mb: 3 }}>
                     <CardContent sx={{ p: 4 }}>
-                        <SectionTitle icon="🎯">Рекомендации</SectionTitle>
+                        <SectionTitle>Рекомендации</SectionTitle>
                         <List>
                             {recommendations.map((rec, idx) => (
                                 <Box key={idx}>
@@ -412,7 +645,9 @@
         }
 
         // ================= Главный экран =================
-        function MainScreen({ data, onNavigate }) {
+        function MainScreen({ data, onNavigate, periodDays, onPeriodChange }) {
+            // Инсайты грузятся асинхронно и не блокируют страницу
+            const ai = useInsights([], periodDays);
             return (
                 <Box>
                     {/* Header card */}
@@ -421,12 +656,15 @@
                         borderRadius: 4, mb: 3, border: 'none'
                     }}>
                         <CardContent sx={{ p: 4 }}>
-                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, flexWrap: 'wrap', gap: 1 }}>
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, flexWrap: 'wrap', gap: 1.5 }}>
                                 <Typography variant="overline" sx={{ color: '#2dd4bf', fontWeight: 800, letterSpacing: 3, fontSize: 13 }}>
                                     DEX BOARD
                                 </Typography>
-                                <Chip label={`Период: ${data.period || ''}`} size="small"
-                                    sx={{ bgcolor: 'rgba(255,255,255,0.08)', color: '#cbd5e1' }} />
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+                                    <PeriodSelector value={periodDays} onChange={onPeriodChange} dark />
+                                    <Chip label={data.period || ''} size="small"
+                                        sx={{ bgcolor: 'rgba(255,255,255,0.08)', color: '#cbd5e1' }} />
+                                </Box>
                             </Box>
                             <Grid container spacing={4} alignItems="center">
                                 <Grid item xs={12} md={3}>
@@ -448,7 +686,17 @@
                     {/* Продукты */}
                     <Card sx={{ mb: 3 }}>
                         <CardContent sx={{ p: 4 }}>
-                            <SectionTitle icon="🧩">Technical Score по продуктам</SectionTitle>
+                            <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
+                                <SectionTitle>Technical Score по продуктам</SectionTitle>
+                                <Button variant="text" onClick={() => onNavigate('product')} sx={{
+                                    fontWeight: 800, textTransform: 'none', fontSize: 14, color: '#0d9488',
+                                    px: 1.5, py: 0.5, borderRadius: 2,
+                                    '&:hover': { bgcolor: '#0d948810', transform: 'translateX(2px)' },
+                                    transition: 'all .2s'
+                                }}>
+                                    Детализация&nbsp;→
+                                </Button>
+                            </Box>
                             <Box sx={{ display: 'flex', gap: 2, alignItems: 'stretch', flexWrap: 'wrap' }}>
                                 {(data.products || []).map((product) => (
                                     <Card key={product.name} sx={{
@@ -460,30 +708,30 @@
                                             <SmallGauge value={product.technical_score} />
                                             <Box>
                                                 <Typography variant="h6" sx={{ fontWeight: 700 }}>{product.name}</Typography>
-                                                <Typography variant="caption" sx={{ color: QUALITY_COLORS[product.quality] || '#9ca3af', fontWeight: 700 }}>
-                                                    {product.quality === 'green' ? '● Стабильно' : product.quality === 'yellow' ? '● Зона внимания' : product.quality === 'red' ? '● Критично' : '●'}
-                                                </Typography>
+                                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8 }}>
+                                                    <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: QUALITY_COLORS[product.quality] || '#9ca3af' }} />
+                                                    <Typography variant="caption" sx={{ color: QUALITY_COLORS[product.quality] || '#9ca3af', fontWeight: 700 }}>
+                                                        {product.quality === 'green' ? 'Стабильно' : product.quality === 'yellow' ? 'Зона внимания' : product.quality === 'red' ? 'Критично' : '—'}
+                                                    </Typography>
+                                                </Box>
+                                                {product.loss_month_rub != null && (
+                                                    <Typography variant="caption" sx={{ color: '#94a3b8', display: 'block' }}>
+                                                        Потери: {product.loss_month_rub.toLocaleString('ru-RU')} руб/мес
+                                                    </Typography>
+                                                )}
                                             </Box>
                                         </CardContent>
                                     </Card>
                                 ))}
-                                <Tooltip title="Детализация по продуктам">
-                                    <Button variant="contained" size="large"
-                                        sx={{ minWidth: 56, height: 56, borderRadius: '50%', p: 0, alignSelf: 'center', fontSize: 20 }}
-                                        onClick={() => onNavigate('product')}>
-                                        →
-                                    </Button>
-                                </Tooltip>
                             </Box>
                         </CardContent>
                     </Card>
 
-                    {/* Insight + Predict */}
-                    <Grid container spacing={3} sx={{ mb: 3 }}>
-                        <Grid item xs={12} md={6}><InsightBlock insights={data.insights} /></Grid>
-                        <Grid item xs={12} md={6}><PredictBlock prediction={data.prediction} /></Grid>
-                    </Grid>
+                    {/* Predict, под ним Insight на всю ширину */}
+                    <Box sx={{ mb: 3 }}><PredictBlock prediction={data.prediction} /></Box>
+                    <Box sx={{ mb: 3 }}><InsightBlock insights={ai.insights} loading={ai.loading} error={ai.error} /></Box>
 
+                    <LossesBlock losses={data.losses} />
                     <ScenariosBlock scenarios={data.scenarios} />
                     <RecommendationsBlock recommendations={data.recommendations} />
                 </Box>
@@ -491,20 +739,22 @@
         }
 
         // ================= Экран продукта =================
-        function ProductScreen({ onBack, allProducts, initialSelection }) {
+        function ProductScreen({ onBack, allProducts, initialSelection, periodDays, onPeriodChange }) {
             const [selected, setSelected] = React.useState(initialSelection && initialSelection.length ? initialSelection : allProducts);
             const [data, setData] = React.useState(null);
             const [loading, setLoading] = React.useState(true);
             const [error, setError] = React.useState(null);
+            // Инсайты по выбранным продуктам — асинхронно, не блокируя страницу
+            const ai = useInsights(selected, periodDays);
 
             React.useEffect(() => {
                 if (!selected || selected.length === 0) { setData(null); setLoading(false); return; }
                 setLoading(true);
-                fetchSummary(selected)
+                fetchSummary(selected, periodDays)
                     .then(d => { setData(d); setError(null); })
                     .catch(e => setError(e.message))
                     .finally(() => setLoading(false));
-            }, [selected]);
+            }, [selected, periodDays]);
 
             const handleChange = (event) => {
                 const { value } = event.target;
@@ -533,9 +783,22 @@
             };
 
             const subCard = (title, code, color) => {
-                const allMetrics = (data && data.products || []).flatMap(p =>
-                    (p.metrics && p.metrics[code] || []).map(m => ({ ...m, name: data.products.length > 1 ? `${m.name} · ${p.name}` : m.name }))
-                );
+                // Собираем метрики всех выбранных продуктов и усредняем одинаковые:
+                // advance = Σvalue / Σlimit × 100 (взвешенное среднее по продуктам)
+                const raw = (data && data.products || []).flatMap(p => (p.metrics && p.metrics[code]) || []);
+                const grouped = {};
+                raw.forEach(m => {
+                    if (!grouped[m.name]) grouped[m.name] = { name: m.name, value: 0, limit: 0, count: 0 };
+                    grouped[m.name].value += m.value;
+                    grouped[m.name].limit += m.limit;
+                    grouped[m.name].count += 1;
+                });
+                const allMetrics = Object.values(grouped).map(g => ({
+                    name: g.name,
+                    value: Math.round((g.value / g.count) * 100) / 100,
+                    limit: Math.round((g.limit / g.count) * 100) / 100,
+                    advance: g.limit > 0 ? Math.round((g.value / g.limit) * 10000) / 100 : 0,
+                }));
                 return (
                     <Card sx={{ height: '100%' }}>
                         <CardContent sx={{ p: 3 }}>
@@ -597,6 +860,9 @@
                                 borderRadius: 4, mb: 3, border: 'none'
                             }}>
                                 <CardContent sx={{ p: 3 }}>
+                                    <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1.5 }}>
+                                        <PeriodSelector value={periodDays} onChange={onPeriodChange} dark />
+                                    </Box>
                                     <Grid container spacing={2} alignItems="center">
                                         <Grid item xs={12} md={3}>
                                             <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -620,11 +886,10 @@
                                 <Grid item xs={12} md={4}>{subCard('Collaboration Score', 'CS', '#fbbf24')}</Grid>
                             </Grid>
 
-                            <Grid container spacing={3} sx={{ mb: 3 }}>
-                                <Grid item xs={12} md={6}><InsightBlock insights={data.insights} /></Grid>
-                                <Grid item xs={12} md={6}><PredictBlock prediction={data.prediction} /></Grid>
-                            </Grid>
+                            <Box sx={{ mb: 3 }}><PredictBlock prediction={data.prediction} /></Box>
+                            <Box sx={{ mb: 3 }}><InsightBlock insights={ai.insights} loading={ai.loading} error={ai.error} /></Box>
 
+                            <LossesBlock losses={data.losses} />
                             <ScenariosBlock scenarios={data.scenarios} />
                             <RecommendationsBlock recommendations={data.recommendations} />
                         </Box>
@@ -641,13 +906,15 @@
             const [products, setProducts] = React.useState([]);
             const [loading, setLoading] = React.useState(true);
             const [error, setError] = React.useState(null);
+            const [periodDays, setPeriodDays] = React.useState(90);
 
             React.useEffect(() => {
-                Promise.all([fetchSummary([]), fetchProducts()])
+                setLoading(true);
+                Promise.all([fetchSummary([], periodDays), fetchProducts()])
                     .then(([s, p]) => { setSummary(s); setProducts(p); setError(null); })
                     .catch(e => setError(e.message))
                     .finally(() => setLoading(false));
-            }, []);
+            }, [periodDays]);
 
             const handleNavigate = (scr, productName = null) => {
                 setScreen(scr);
@@ -673,13 +940,15 @@
                             </Alert>
                         )}
                         {!loading && !error && summary && screen === 'main' && (
-                            <MainScreen data={summary} onNavigate={handleNavigate} />
+                            <MainScreen data={summary} onNavigate={handleNavigate}
+                                periodDays={periodDays} onPeriodChange={setPeriodDays} />
                         )}
                         {!loading && !error && screen === 'product' && (
                             <ProductScreen
                                 onBack={handleBack}
                                 allProducts={products}
                                 initialSelection={selectedProduct ? [selectedProduct] : products}
+                                periodDays={periodDays} onPeriodChange={setPeriodDays}
                             />
                         )}
                     </Container>
