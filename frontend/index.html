@@ -366,7 +366,7 @@
                 <Card sx={{ height: '100%' }}>
                     <CardContent sx={{ p: 4 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <SectionTitle>Insight</SectionTitle>
+                            <SectionTitle>Инсайт</SectionTitle>
                             <Chip label="AI-агент Ouroboros" size="small"
                                 sx={{ mb: 3, bgcolor: '#0d9488', color: 'white', fontWeight: 700 }} />
                         </Box>
@@ -417,7 +417,7 @@
                     <CardContent sx={{ p: 4 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                <SectionTitle>Predict</SectionTitle>
+                                <SectionTitle>Прогноз</SectionTitle>
                                 <Box sx={{ mb: 3 }}>
                                     <InfoTip text={`Как считается прогноз: модель машинного обучения обучается на дневных значениях DEX за выбранный период (учитывая номер дня, день недели и среднее за последние 7 дней) и продлевает ряд на ${horizon} дней вперёд. Точность проверяется на последней неделе данных, из неё складывается показатель уверенности. ${prediction.description || ''}`} />
                                 </Box>
@@ -524,11 +524,7 @@
                     <Box sx={{ height: 5, background: `linear-gradient(90deg, ${color}, ${color}66)` }} />
                     <Box sx={{ p: 2.5, display: 'flex', flexDirection: 'column', flex: 1 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.3, mb: 0.4 }}>
-                            <Box sx={{
-                                width: 38, height: 38, borderRadius: '12px', bgcolor: bg, color,
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                fontSize: 20, fontWeight: 800, flexShrink: 0
-                            }}>{icon}</Box>
+                            <Box sx={{ width: 4, alignSelf: 'stretch', borderRadius: 2, bgcolor: color, flexShrink: 0 }} />
                             <Box sx={{ flex: 1, minWidth: 0 }}>
                                 <Typography variant="caption" sx={{ color: '#94a3b8', fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', fontSize: 10, display: 'block' }}>
                                     {label}
@@ -572,13 +568,13 @@
                         <SectionTitle>Сценарии развития</SectionTitle>
                         <Grid container spacing={2.5} alignItems="stretch">
                             <Grid item xs={12} md={4}>
-                                <ScenarioColumn scenario={scenarios.decline} color="#dc2626" bg="#fef2f2" border="#fecaca" icon="↓" label="Негативный сценарий" />
+                                <ScenarioColumn scenario={scenarios.decline} color="#dc2626" bg="#fef2f2" border="#fecaca" label="Негативный сценарий" />
                             </Grid>
                             <Grid item xs={12} md={4}>
-                                <ScenarioColumn scenario={scenarios.stagnation} color="#d97706" bg="#fffbeb" border="#fde68a" icon="=" label="Без изменений" />
+                                <ScenarioColumn scenario={scenarios.stagnation} color="#d97706" bg="#fffbeb" border="#fde68a" label="Без изменений" />
                             </Grid>
                             <Grid item xs={12} md={4}>
-                                <ScenarioColumn scenario={scenarios.improvement} color="#059669" bg="#f0fdf4" border="#bbf7d0" icon="↑" label="Принятие мер" />
+                                <ScenarioColumn scenario={scenarios.improvement} color="#059669" bg="#f0fdf4" border="#bbf7d0" label="Принятие мер" />
                             </Grid>
                         </Grid>
                     </CardContent>
