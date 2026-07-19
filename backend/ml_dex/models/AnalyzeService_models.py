@@ -65,7 +65,7 @@ class TopLevelMetricRow(BaseModel):
     worst_product: str = Field(
         description="Худший продукт с баллом, например 'Сбербраузер (71.11)' или '—'")
     best_product: str = Field(
-        description="Лучший продукт с баллом, например 'Диск (74.32)' или '—'")
+        description="Лучший продукт с баллом, например 'Продукт 1 (74.32)' или '—'")
 
 
 class MetricGroupRow(BaseModel):

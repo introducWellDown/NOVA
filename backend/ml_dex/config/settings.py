@@ -129,19 +129,10 @@ class Settings(BaseSettings):
     KAFKA_TOPIC: Optional[str | None] = None
     KAFKA_GROUP_ID: Optional[str | None] = None
 
-    # GIGACHAT
-    BASE_URL: Optional[str | None] = None
-    CERT_FILE: Optional[str | FilePath] = None
-    KEY_FILE: Optional[str | FilePath] = None
-    GIGA_API_KEY: str
-    VERIFY_SSL_CERTS: bool = False
-    SCOPE: str = ""
-    MODEL: str = ""
-    TEMPERATURE: float
-    TIMEOUT: float
-    MAX_TOKENS: str
-    TOP_P: float
-    REPET_PENALTY: float
+    # LLM: локальный автономный агент Ouroboros (HTTP API)
+    LLM_PROVIDER: str = "ouroboros"
+    OUROBOROS_BASE_URL: str = "http://127.0.0.1:8765"
+    OUROBOROS_TIMEOUT: int = 300
 
     # LLM PROMPTS
     PROMPT_NAME: str = ""
@@ -168,14 +159,6 @@ class Settings(BaseSettings):
             f"{self.DB_DRIVER}://{self.DB_USER}:{self.DB_PASSWORD}@"
             f"{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"
         )
-
-    @field_validator('BASE_URL', 'CERT_FILE', 'KEY_FILE', mode='before')
-    @classmethod
-    def empty_str_to_none(cls, v):
-        """Превращаем пустые строки из .env в None."""
-        if isinstance(v, str) and not v.strip():
-            return None
-        return v
 
     model_config = SettingsConfigDict(
         env_file=actual_env_file,          # Динамический путь или None
