@@ -131,8 +131,8 @@ class AnalysisService:
         logger.info(f'Начат анализ через GigaChat (structured={parse_json})')
 
         try:
-            from ml_dex.services.GigaResponse import GigaResponse
-            giga_agent = GigaResponse(llm)
+            from ml_dex.services.AgentResponse import AgentResponse
+            giga_agent = AgentResponse(llm)
             metrics_info = AnalysisService._format_metrics_for_prompt(
                 combine_result)
 

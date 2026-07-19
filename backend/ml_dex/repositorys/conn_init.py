@@ -4,22 +4,16 @@ logger = logging.getLogger(__name__)
 
 
 def create_llm(settings):
-    """Создаёт клиент GigaChat. Импорт внутри функции, чтобы сервис
-    мог работать и без установленной библиотеки langchain_gigachat."""
-    from langchain_gigachat import GigaChat
+    """Создаёт LLM-клиент проекта — локальный автономный агент Ouroboros.
 
-    params_llm = GigaChat(
-        base_url=settings.BASE_URL,
-        cert_file=settings.CERT_FILE,
-        key_file=settings.KEY_FILE,
-        credentials=settings.GIGA_API_KEY,
-        verify_ssl_certs=settings.VERIFY_SSL_CERTS,
-        scope=settings.SCOPE,
-        model=settings.MODEL,
-        temperature=settings.TEMPERATURE,
-        timeout=settings.TIMEOUT,
-        max_tokens=settings.MAX_TOKENS,
-        top_p=settings.TOP_P,
-        repetition_penalty=settings.REPET_PENALTY,
+    GigaChat полностью удалён из проекта: вся генерация инсайтов и аналитики
+    выполняется через HTTP API Ouroboros (см. ml_dex/services/OuroborosLLM.py).
+    """
+    from ml_dex.services.OuroborosLLM import OuroborosLLM
+
+    logger.info(
+        f"LLM-провайдер: Ouroboros ({settings.OUROBOROS_BASE_URL})")
+    return OuroborosLLM(
+        base_url=settings.OUROBOROS_BASE_URL,
+        timeout=settings.OUROBOROS_TIMEOUT,
     )
-    return params_llm
