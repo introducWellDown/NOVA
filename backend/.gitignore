@@ -45,3 +45,7 @@ logs/
 # Артефакты сборки проекта
 build
 dist
+
+*.db
+*.db-wal
+*.db-shm
